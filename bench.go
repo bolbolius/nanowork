@@ -23,21 +23,30 @@ func bestRate(runs int, f func() (uint64, time.Duration)) (uint64, time.Duration
 }
 
 func runBench(root [32]byte) {
+	avx512 := hasAVX512()
 	fmt.Printf("cpu        %s\n", cpuModel())
-	fmt.Printf("impl       8-lane AVX-512 blake2b-8, 1 compression per hash\n\n")
+	if avx512 {
+		fmt.Printf("impl       8-lane AVX-512 blake2b-8, 1 compression per hash\n\n")
+	} else {
+		fmt.Printf("impl       scalar blake2b, no AVX-512 on this CPU\n\n")
+	}
 
 	fmt.Println("raw hash throughput (no difficulty check)")
-	fmt.Println("  threads      Mhash/s    ns/hash")
-	for _, t := range []int{1, 2, 4, 8} {
-		if t > runtime.NumCPU() {
-			continue
+	if avx512 {
+		fmt.Println("  threads      Mhash/s    ns/hash")
+		for _, t := range []int{1, 2, 4, 8} {
+			if t > runtime.NumCPU() {
+				continue
+			}
+			var batches uint64 = 400_000
+			_, d, r := bestRate(3, func() (uint64, time.Duration) {
+				return hashRateAVX512(root, t, batches)
+			})
+			h := float64(batches*8) * float64(t)
+			fmt.Printf("  %-7d %12.1f %10.2f\n", t, r/1e6, d.Seconds()/h*1e9)
 		}
-		var batches uint64 = 400_000
-		_, d, r := bestRate(3, func() (uint64, time.Duration) {
-			return hashRateAVX512(root, t, batches)
-		})
-		h := float64(batches*8) * float64(t)
-		fmt.Printf("  %-7d %12.1f %10.2f\n", t, r/1e6, d.Seconds()/h*1e9)
+	} else {
+		fmt.Println("  skipped, no AVX-512")
 	}
 
 	fmt.Println("\nscalar Go reference (1 hash at a time, same input)")
@@ -51,15 +60,20 @@ func runBench(root [32]byte) {
 
 	fmt.Println("\nreal work generation (full search until threshold)")
 	fmt.Println("  target        workers   works   ms/work   hashes/work   Mhash/s")
-	for _, cfg := range []struct {
+	type workCfg struct {
 		name string
 		th   uint64
 		n    int
 		ws   []int
-	}{
+	}
+	cfgs := []workCfg{
 		{"epoch2", DifficultyEpoch2, 30, []int{1, runtime.NumCPU()}},
 		{"epoch1", DifficultyEpoch1, 3, []int{runtime.NumCPU()}},
-	} {
+	}
+	if !avx512 {
+		cfgs = []workCfg{{"epoch2", DifficultyEpoch2, 2, []int{runtime.NumCPU()}}}
+	}
+	for _, cfg := range cfgs {
 		for _, t := range cfg.ws {
 			var hashes uint64
 			var dur time.Duration
@@ -78,6 +92,9 @@ func runBench(root [32]byte) {
 }
 
 func cpuModel() string {
+	if id := os.Getenv("PROCESSOR_IDENTIFIER"); id != "" {
+		return id
+	}
 	data, err := os.ReadFile("/proc/cpuinfo")
 	if err != nil {
 		return runtime.GOARCH

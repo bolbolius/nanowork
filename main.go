@@ -54,12 +54,17 @@ func main() {
 	works := flag.Int("works", 1, "number of works to generate")
 	bench := flag.Bool("bench", false, "run the throughput and work-latency table instead")
 	serve := flag.Bool("serve", false, "run the HTTP work server instead of generating works")
+	simdbench := flag.Bool("simdbench", false, "check and time the SIMD kernels")
 	listen := flag.String("listen", "127.0.0.1:7076", "listen address for -serve")
 	flag.Parse()
 
 	root := parseRoot(*rootHex)
 	threshold := parseDifficulty(*diffHex)
 
+	if *simdbench {
+		runSIMDBench()
+		return
+	}
 	if *serve {
 		srv := newWorkServer(*threads)
 		log.Printf("work server on %s, %d threads, threshold %016x", *listen, srv.threads, liveDifficulty)
@@ -76,8 +81,8 @@ func main() {
 	fmt.Printf("root       %X\n", root)
 	fmt.Printf("difficulty %016X\n", threshold)
 	impl := "scalar"
-	if hasAVX512() {
-		impl = "AVX-512, 8 lanes per compression"
+	if fastPathAvailable() {
+		impl = fastPathName()
 	}
 	fmt.Printf("impl       %s, %d goroutines\n\n", impl, effectiveThreads(*threads))
 

@@ -9,18 +9,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/sys/cpu"
 )
 
 // Nano work_1: value = LE uint64 of blake2b-8(nonce_le || root).
 // 40 bytes in, so one attempt is one compression: t0=40, final block, digest 8.
-
-//go:noescape
-func G(a, b, c, d, x, y *[8]uint64)
-
-//go:noescape
-func F8Asm(h *[8][8]uint64, m *[16][8]uint64, t0, t1, lastMask *[8]uint64)
 
 // publish_full thresholds.
 const (
@@ -98,45 +90,6 @@ func workValue(root *[32]byte, nonce uint64) uint64 {
 	return workIV0 ^ v[0] ^ v[8]
 }
 
-// workIV8 is the initial 8-lane state, one row per state word.
-var workIV8 = func() (h [8][8]uint64) {
-	for i := range 8 {
-		for lane := range 8 {
-			h[i][lane] = blake2bIV[i]
-		}
-	}
-	for lane := range 8 {
-		h[0][lane] = workIV0
-	}
-	return h
-}()
-
-var (
-	workT0   [8]uint64
-	workT40  = [8]uint64{40, 40, 40, 40, 40, 40, 40, 40}
-	workLast = [8]uint64{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)}
-)
-
-// fillWorkMsg sets the root words; word 0 holds the nonce.
-func fillWorkMsg(m *[16][8]uint64, root *[32]byte) {
-	*m = [16][8]uint64{}
-	for i := range 4 {
-		w := binary.LittleEndian.Uint64(root[i*8 : i*8+8])
-		for lane := range 8 {
-			m[i+1][lane] = w
-		}
-	}
-}
-
-// workHash8 hashes 8 consecutive nonces; h[0] holds their values.
-func workHash8(m *[16][8]uint64, h *[8][8]uint64, nonce uint64) {
-	for lane := range 8 {
-		m[0][lane] = nonce + uint64(lane)
-	}
-	*h = workIV8
-	F8Asm(h, m, &workT40, &workT0, &workLast)
-}
-
 type WorkResult struct {
 	Nonce    uint64
 	Value    uint64
@@ -153,10 +106,6 @@ func (r WorkResult) HashRate() float64 {
 	return float64(r.Hashes) / r.Duration.Seconds()
 }
 
-func hasAVX512() bool {
-	return cpu.X86.HasAVX512F && cpu.X86.HasAVX512VL
-}
-
 // GenerateWork finds a nonce that meets threshold.
 func GenerateWork(root [32]byte, threshold uint64, threads int) WorkResult {
 	return generateWork(context.Background(), root, threshold, threads)
@@ -166,62 +115,10 @@ func generateWork(ctx context.Context, root [32]byte, threshold uint64, threads 
 	if threads <= 0 {
 		threads = runtime.NumCPU()
 	}
-	if hasAVX512() {
-		return generateWorkAVX512(ctx, root, threshold, threads)
+	if fastPathAvailable() {
+		return generateWorkFast(ctx, root, threshold, threads)
 	}
 	return generateWorkScalar(ctx, root, threshold, threads)
-}
-
-func generateWorkAVX512(ctx context.Context, root [32]byte, threshold uint64, threads int) WorkResult {
-	var (
-		found    atomic.Bool
-		winNonce atomic.Uint64
-		winValue atomic.Uint64
-		hashes   atomic.Uint64
-	)
-	seed := rand.Uint64()
-	stride := uint64(threads) * 8
-	start := time.Now()
-
-	var wg sync.WaitGroup
-	for w := range threads {
-		wg.Add(1)
-		go func(w int) {
-			defer wg.Done()
-			var m [16][8]uint64
-			fillWorkMsg(&m, &root)
-			var h [8][8]uint64
-			nonce := seed + uint64(w)*8
-			var n uint64
-			for !found.Load() {
-				if ctx.Err() != nil {
-					break
-				}
-				workHash8(&m, &h, nonce)
-				for lane := range 8 {
-					if v := h[0][lane]; v >= threshold {
-						if found.CompareAndSwap(false, true) {
-							winNonce.Store(nonce + uint64(lane))
-							winValue.Store(v)
-						}
-					}
-				}
-				nonce += stride
-				n += 8
-			}
-			hashes.Add(n)
-		}(w)
-	}
-	wg.Wait()
-
-	return WorkResult{
-		Nonce:    winNonce.Load(),
-		Value:    winValue.Load(),
-		Hashes:   hashes.Load(),
-		Threads:  threads,
-		Duration: time.Since(start),
-		AVX512:   true,
-	}
 }
 
 func generateWorkScalar(ctx context.Context, root [32]byte, threshold uint64, threads int) WorkResult {
@@ -267,30 +164,6 @@ func generateWorkScalar(ctx context.Context, root [32]byte, threshold uint64, th
 		Threads:  threads,
 		Duration: time.Since(start),
 	}
-}
-
-// hashRateAVX512 measures raw throughput, independent of luck.
-func hashRateAVX512(root [32]byte, threads int, batches uint64) (hashes uint64, d time.Duration) {
-	start := time.Now()
-	var wg sync.WaitGroup
-	var total atomic.Uint64
-	for w := range threads {
-		wg.Add(1)
-		go func(w int) {
-			defer wg.Done()
-			var m [16][8]uint64
-			fillWorkMsg(&m, &root)
-			var h [8][8]uint64
-			nonce := rand.Uint64() + uint64(w)*8
-			for range batches {
-				workHash8(&m, &h, nonce)
-				nonce += uint64(threads) * 8
-			}
-			total.Add(batches * 8)
-		}(w)
-	}
-	wg.Wait()
-	return total.Load(), time.Since(start)
 }
 
 // hashRateScalar measures the scalar reference.

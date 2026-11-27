@@ -30,6 +30,9 @@ jobs:
           - goos: linux
             goarch: amd64
             archive: nanowork_linux_amd64.tar.gz
+          - goos: linux
+            goarch: arm64
+            archive: nanowork_linux_arm64.tar.gz
           - goos: windows
             goarch: amd64
             archive: nanowork_windows_amd64.zip

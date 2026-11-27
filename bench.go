@@ -23,30 +23,29 @@ func bestRate(runs int, f func() (uint64, time.Duration)) (uint64, time.Duration
 }
 
 func runBench(root [32]byte) {
-	avx512 := hasAVX512()
+	fast := fastPathAvailable()
 	fmt.Printf("cpu        %s\n", cpuModel())
-	if avx512 {
-		fmt.Printf("impl       8-lane AVX-512 blake2b-8, 1 compression per hash\n\n")
+	if fast {
+		fmt.Printf("impl       %s, 1 compression per hash\n\n", fastPathName())
 	} else {
-		fmt.Printf("impl       scalar blake2b, no AVX-512 on this CPU\n\n")
+		fmt.Printf("impl       scalar blake2b, no fast path on this CPU\n\n")
 	}
 
 	fmt.Println("raw hash throughput (no difficulty check)")
-	if avx512 {
+	if fast {
 		fmt.Println("  threads      Mhash/s    ns/hash")
 		for _, t := range []int{1, 2, 4, 8} {
 			if t > runtime.NumCPU() {
 				continue
 			}
 			var batches uint64 = 400_000
-			_, d, r := bestRate(3, func() (uint64, time.Duration) {
-				return hashRateAVX512(root, t, batches)
+			nh, d, r := bestRate(3, func() (uint64, time.Duration) {
+				return hashRateFast(root, t, batches)
 			})
-			h := float64(batches*8) * float64(t)
-			fmt.Printf("  %-7d %12.1f %10.2f\n", t, r/1e6, d.Seconds()/h*1e9)
+			fmt.Printf("  %-7d %12.1f %10.2f\n", t, r/1e6, d.Seconds()/float64(nh)*1e9)
 		}
 	} else {
-		fmt.Println("  skipped, no AVX-512")
+		fmt.Println("  skipped, no fast path")
 	}
 
 	fmt.Println("\nscalar Go reference (1 hash at a time, same input)")
@@ -70,8 +69,10 @@ func runBench(root [32]byte) {
 		{"epoch2", DifficultyEpoch2, 30, []int{1, runtime.NumCPU()}},
 		{"epoch1", DifficultyEpoch1, 3, []int{runtime.NumCPU()}},
 	}
-	if !avx512 {
+	if !fast {
 		cfgs = []workCfg{{"epoch2", DifficultyEpoch2, 2, []int{runtime.NumCPU()}}}
+	} else if runtime.GOARCH == "arm64" {
+		cfgs = []workCfg{{"epoch2", DifficultyEpoch2, 3, []int{1, runtime.NumCPU()}}}
 	}
 	for _, cfg := range cfgs {
 		for _, t := range cfg.ws {

@@ -1,0 +1,24 @@
+//go:build !amd64 && !arm64
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+func fastPathAvailable() bool { return false }
+func fastPathName() string    { return "scalar" }
+
+func generateWorkFast(ctx context.Context, root [32]byte, threshold uint64, threads int) WorkResult {
+	return generateWorkScalar(ctx, root, threshold, threads)
+}
+
+func hashRateFast(root [32]byte, threads int, batches uint64) (uint64, time.Duration) {
+	return 0, 0
+}
+
+func runSIMDBench() {
+	fmt.Println("simd bench is arm64 only")
+}

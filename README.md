@@ -9,9 +9,9 @@ About 7x faster than [nano-work-server](https://github.com/nanocurrency/nano-wor
 ## Usage
 
     make                      # build ./nanowork
-    go run . -works 10        # generate works
-    go run . -bench           # throughput table
-    go run . -serve           # work server on 127.0.0.1:7076
+    ./nanowork -works 10      # generate works
+    ./nanowork -bench         # throughput table
+    ./nanowork -serve         # work server on 127.0.0.1:7076
     go test -run '^$' -bench .
 
 `-root` and `-difficulty` set the work target, `-threads` sets workers, `-listen` sets the server address.

@@ -6,6 +6,8 @@ AVX-512 blake2b in Go assembly, plus a Nano work generator and a work server on 
 
 About 7x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. In these benchmarks only its OpenCL build on a GPU is faster. AVX-512 is required for the fast path; on other CPUs it falls back to scalar Go at about 2 Mhash/s.
 
+Longer write-up: [Nano work in AVX-512](https://bolbolius.is-a.dev/blog/nano-work-in-avx512/).
+
 ## Usage
 
     make                      # build ./nanowork

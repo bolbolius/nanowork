@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="496" viewBox="0 0 900 496" role="img" aria-label="Nano work hashing throughput, GPU compared with CPU implementations">
+<defs>
+<style>
+  text { font-family: Ubuntu, Hack, ui-monospace, monospace; }
+  .label { fill: #a9b1d6; font-size: 13.5px; }
+  .value { fill: #c0caf5; font-size: 13px; font-family: Hack, ui-monospace, monospace; }
+  .tick { fill: #565f89; font-size: 11px; font-family: Hack, ui-monospace, monospace; }
+  .section { fill: #565f89; font-size: 10.5px; letter-spacing: 2.2px; }
+  .title { fill: #c0caf5; font-size: 25px; font-weight: 600; }
+  .sub { fill: #7aa2f7; font-size: 13px; }
+  .foot { fill: #565f89; font-size: 11.5px; }
+</style>
+</defs>
+<rect x="0" y="0" width="900" height="496" rx="14" fill="#1a1b26"/>
+<rect x="0.5" y="0.5" width="899" height="495" rx="14" fill="none" stroke="#292e42"/>
+<text class="title" x="44" y="58">Nano work_1 throughput</text>
+<text class="sub" x="44" y="84">blake2b-8 over 40 bytes, one compression per attempt, Mhash/s</text>
+<line x1="272.0" y1="104" x2="272.0" y2="425" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
+<text class="tick" x="272.0" y="118" text-anchor="middle">0</text>
+<line x1="446.3" y1="104" x2="446.3" y2="425" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
+<text class="tick" x="446.3" y="118" text-anchor="middle">100</text>
+<line x1="620.6" y1="104" x2="620.6" y2="425" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
+<text class="tick" x="620.6" y="118" text-anchor="middle">200</text>
+<text class="section" x="44" y="132">GPU</text>
+<text class="label" x="254" y="172.8" text-anchor="end">nano-work-server · GPU (MX330)</text>
+<rect x="272" y="157.0" width="456.6" height="22" rx="3" fill="#bb9af7"/>
+<text class="value" x="740.6" y="172.5">262</text>
+<text class="section" x="44" y="202">CPU</text>
+<text class="label" x="254" y="242.8" text-anchor="end">8-lane AVX-512 · 8 threads</text>
+<rect x="272" y="227.0" width="142.9" height="22" rx="3" fill="#9ece6a"/>
+<text class="value" x="426.9" y="242.5">82</text>
+<text class="label" x="254" y="286.8" text-anchor="end">8-lane AVX-512 · 1 thread</text>
+<rect x="272" y="271.0" width="52.3" height="22" rx="3" fill="#9ece6a"/>
+<text class="value" x="336.3" y="286.5">30</text>
+<text class="label" x="254" y="330.8" text-anchor="end">nano-work-server · CPU</text>
+<rect x="272" y="315.0" width="19.9" height="22" rx="3" fill="#ff9e64"/>
+<text class="value" x="303.9" y="330.5">11.4</text>
+<text class="label" x="254" y="374.8" text-anchor="end">x/crypto · AVX2</text>
+<rect x="272" y="359.0" width="9.6" height="22" rx="3" fill="#7aa2f7"/>
+<text class="value" x="293.6" y="374.5">5.5</text>
+<text class="label" x="254" y="418.8" text-anchor="end">pure Go scalar</text>
+<rect x="272" y="403.0" width="3.7" height="22" rx="3" fill="#565f89"/>
+<text class="value" x="287.7" y="418.5">2.1</text>
+<line x1="44" y1="462" x2="856" y2="462" stroke="#292e42"/>
+<text class="foot" x="44" y="481">i5-1135G7 · 4 cores / 8 threads · GeForce MX330 (OpenCL) · epoch 2 threshold, 2^23 hashes per work</text>
+</svg>

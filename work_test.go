@@ -101,6 +101,9 @@ func TestGenerateWork(t *testing.T) {
 		root[i] = byte(rand.Uint32())
 	}
 	for _, threshold := range []uint64{DifficultyEpoch2, DifficultyEpoch1} {
+		if testing.Short() && threshold == DifficultyEpoch1 {
+			continue
+		}
 		res := GenerateWork(root, threshold, 2)
 		if res.Hashes == 0 {
 			t.Fatal("generator reported no hashes")

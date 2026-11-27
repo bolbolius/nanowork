@@ -18,6 +18,15 @@ Longer write-up: [Nano work in AVX-512](https://bolbolius.is-a.dev/blog/nano-wor
 
 `-root` and `-difficulty` set the work target, `-threads` sets workers, `-listen` sets the server address.
 
+## Releases
+
+Tagging runs the workflow, tests, and publishes `linux/amd64` and `windows/amd64` archives with sha256 files.
+
+    git tag v0.1.0
+    git push origin v0.1.0
+
+The assembly is x86 only, so there is no arm64 build. Locally, `make` builds for the host. A one-off cross build is `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o nanowork.exe .`
+
 ## Work server
 
 `-serve` speaks the nano-work-server API: `work_generate`, `work_validate`, `work_cancel`, `benchmark`, `status`. Responses match nano-work-server v0.3.0.

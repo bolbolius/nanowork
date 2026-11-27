@@ -6,6 +6,7 @@ AVX-512 blake2b in Go assembly, plus a Nano work generator and a work server on 
 
 ## Usage
 
+    make                      # build ./nanowork
     go run . -works 10        # generate works
     go run . -bench           # throughput table
     go run . -serve           # work server on 127.0.0.1:7076

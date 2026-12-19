@@ -51,8 +51,6 @@ Tagging runs the workflow, tests, and publishes `linux/amd64`, `linux/arm64` and
     git tag v0.1.0
     git push origin v0.1.0
 
-The amd64 assembly needs AVX-512 and falls back to scalar Go without it; arm64 uses the NEON kernel. Locally, `make` builds for the host. A one-off cross build is `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o nanowork.exe .`
-
 ## Work server
 
 `-serve` speaks the nano-work-server API: `work_generate`, `work_validate`, `work_cancel`, `benchmark`, `status`. Responses match nano-work-server v0.3.0.

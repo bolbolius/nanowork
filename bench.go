@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"runtime"
@@ -23,38 +24,36 @@ func bestRate(runs int, f func() (uint64, time.Duration)) (uint64, time.Duration
 }
 
 func runBench(root [32]byte) {
-	fast := fastPathAvailable()
-	fmt.Printf("cpu        %s\n", cpuModel())
-	if fast {
-		fmt.Printf("impl       %s, 1 compression per hash\n\n", fastPathName())
-	} else {
-		fmt.Printf("impl       scalar blake2b, no fast path on this CPU\n\n")
+	method, err := resolveCPUMethod(cpuSpec)
+	if err != nil {
+		method = "scalar"
 	}
+	fast := method != "scalar"
+	fmt.Printf("cpu        %s\n", cpuModel())
+	fmt.Printf("impl       %s, 1 compression per hash\n\n", cpuMethodDisplay(method))
 
 	fmt.Println("raw hash throughput (no difficulty check)")
-	if fast {
-		fmt.Println("  threads      Mhash/s    ns/hash")
-		for _, t := range []int{1, 2, 4, 8} {
-			if t > runtime.NumCPU() {
-				continue
-			}
-			var batches uint64 = 400_000
-			nh, d, r := bestRate(3, func() (uint64, time.Duration) {
-				return hashRateFast(root, t, batches)
-			})
-			fmt.Printf("  %-7d %12.1f %10.2f\n", t, r/1e6, d.Seconds()/float64(nh)*1e9)
+	fmt.Println("  threads      Mhash/s    ns/hash")
+	for _, t := range []int{1, 2, 4, 8} {
+		if t > runtime.NumCPU() {
+			continue
 		}
-	} else {
-		fmt.Println("  skipped, no fast path")
+		var batches uint64 = 400_000
+		nh, d, r := bestRate(3, func() (uint64, time.Duration) {
+			return hashRateCPUWith(method, root, t, batches)
+		})
+		fmt.Printf("  %-7d %12.1f %10.2f\n", t, r/1e6, d.Seconds()/float64(nh)*1e9)
 	}
 
-	fmt.Println("\nscalar Go reference (1 hash at a time, same input)")
-	{
-		var n uint64 = 1_000_000
-		_, d, r := bestRate(3, func() (uint64, time.Duration) {
-			return hashRateScalar(root, 1, n)
-		})
-		fmt.Printf("  1        %12.1f %10.2f\n", r/1e6, d.Seconds()/float64(n)*1e9)
+	if method != "scalar" {
+		fmt.Println("\nscalar Go reference (1 hash at a time, same input)")
+		{
+			var n uint64 = 1_000_000
+			_, d, r := bestRate(3, func() (uint64, time.Duration) {
+				return hashRateScalar(root, 1, n)
+			})
+			fmt.Printf("  1        %12.1f %10.2f\n", r/1e6, d.Seconds()/float64(n)*1e9)
+		}
 	}
 
 	fmt.Println("\nreal work generation (full search until threshold)")
@@ -79,7 +78,7 @@ func runBench(root [32]byte) {
 			var hashes uint64
 			var dur time.Duration
 			for range cfg.n {
-				res := GenerateWork(root, cfg.th, t)
+				res := generateWorkCPU(context.Background(), root, cfg.th, t)
 				hashes += res.Hashes
 				dur += res.Duration
 			}
@@ -90,6 +89,104 @@ func runBench(root [32]byte) {
 				float64(hashes)/dur.Seconds()/1e6)
 		}
 	}
+	runGPUBench(root)
+}
+
+// runGPUBench reports raw and epoch 2 work throughput for every OpenCL GPU.
+func runGPUBench(root [32]byte) {
+	if isGPUOff(gpuSpec) {
+		return
+	}
+	var devs []*gpuDevice
+	var err error
+	if isGPUAuto(gpuSpec) || isGPUAll(gpuSpec) {
+		devs, err = listGPUDevices()
+	} else {
+		devs, err = resolveGPUs(gpuSpec)
+	}
+	if err != nil {
+		fmt.Printf("\nOpenCL\n  unavailable: %v\n", err)
+		return
+	}
+	if len(devs) == 0 {
+		fmt.Println("\nOpenCL\n  no GPU devices")
+		return
+	}
+	fmt.Println("\nOpenCL")
+	fmt.Printf("  %-52s %12s %10s %14s %10s\n", "device", "raw Mhash/s", "ns/hash", "epoch2 ms/work", "Mhash/s")
+	const workSamples = 100
+	var usable []*gpuDevice
+	for _, d := range devs {
+		if err := d.ensureReady(); err != nil {
+			fmt.Printf("  %-52s error: %v\n", d.name, err)
+			continue
+		}
+		usable = append(usable, d)
+		nh, dur, rate := bestRate(3, func() (uint64, time.Duration) {
+			h, dd, err := d.rawHashRate(root)
+			if err != nil {
+				return 0, 0
+			}
+			return h, dd
+		})
+		if nh == 0 {
+			fmt.Printf("  %-52s error: raw benchmark failed\n", d.name)
+			continue
+		}
+		var hashes uint64
+		var total time.Duration
+		var workErr error
+		for range workSamples {
+			res, err := d.generateWork(context.Background(), root, DifficultyEpoch2)
+			if err != nil {
+				workErr = err
+				break
+			}
+			hashes += res.Hashes
+			total += res.Duration
+		}
+		if workErr != nil || total <= 0 {
+			fmt.Printf("  %-52s %12.1f %10.2f  error: %v\n", d.name, rate/1e6, dur.Seconds()/float64(nh)*1e9, workErr)
+			continue
+		}
+		fmt.Printf("  %-52s %12.1f %10.2f %14.1f %10.1f\n",
+			d.name, rate/1e6, dur.Seconds()/float64(nh)*1e9,
+			float64(total.Microseconds())/1000/workSamples,
+			float64(hashes)/total.Seconds()/1e6)
+	}
+	if len(usable) < 2 {
+		return
+	}
+	nh, dur, rate := bestRate(3, func() (uint64, time.Duration) {
+		h, dd, err := rawHashRateGPUs(usable, root)
+		if err != nil {
+			return 0, 0
+		}
+		return h, dd
+	})
+	if nh == 0 {
+		return
+	}
+	var hashes uint64
+	var total time.Duration
+	var workErr error
+	for range workSamples {
+		res, err := generateWorkGPUs(context.Background(), usable, root, DifficultyEpoch2)
+		if err != nil {
+			workErr = err
+			break
+		}
+		hashes += res.Hashes
+		total += res.Duration
+	}
+	if workErr != nil || total <= 0 {
+		fmt.Printf("  %-52s %12.1f %10.2f  error: %v\n", "all OpenCL GPUs", rate/1e6, dur.Seconds()/float64(nh)*1e9, workErr)
+		return
+	}
+	fmt.Printf("  %-52s %12.1f %10.2f %14.1f %10.1f\n",
+		"all OpenCL GPUs", rate/1e6, dur.Seconds()/float64(nh)*1e9,
+		float64(total.Microseconds())/1000/workSamples,
+		float64(hashes)/total.Seconds()/1e6)
 }
 
 func cpuModel() string {

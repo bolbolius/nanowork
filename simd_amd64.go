@@ -150,3 +150,29 @@ func hashRateFast(root [32]byte, threads int, batches uint64) (uint64, time.Dura
 func runSIMDBench() {
 	fmt.Println("simd bench is arm64 only")
 }
+
+func avx512Available() bool { return hasAVX512() }
+func avx2Available() bool   { return cpu.X86.HasAVX2 }
+func neonAvailable() bool   { return false }
+
+func generateWorkCPUWith(ctx context.Context, method string, root [32]byte, threshold uint64, threads int) WorkResult {
+	switch method {
+	case "avx512":
+		return generateWorkFast(ctx, root, threshold, threads)
+	case "avx2":
+		return generateWorkAVX2(ctx, root, threshold, threads)
+	default:
+		return generateWorkScalar(ctx, root, threshold, threads)
+	}
+}
+
+func hashRateCPUWith(method string, root [32]byte, threads int, batches uint64) (uint64, time.Duration) {
+	switch method {
+	case "avx512":
+		return hashRateFast(root, threads, batches)
+	case "avx2":
+		return hashRateAVX2(root, threads, batches)
+	default:
+		return hashRateScalar(root, threads, batches)
+	}
+}

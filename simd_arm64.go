@@ -130,3 +130,21 @@ func runSIMDBench() {
 	fmt.Printf("neon-multi  %7.2f Mhash/s  %6.1f ns/hash\n", N/d.Seconds()/1e6, d.Seconds()*1e9/N)
 	fmt.Printf("sink %x\n", sink)
 }
+
+func avx512Available() bool { return false }
+func avx2Available() bool   { return false }
+func neonAvailable() bool   { return true }
+
+func generateWorkCPUWith(ctx context.Context, method string, root [32]byte, threshold uint64, threads int) WorkResult {
+	if method == "neon" {
+		return generateWorkFast(ctx, root, threshold, threads)
+	}
+	return generateWorkScalar(ctx, root, threshold, threads)
+}
+
+func hashRateCPUWith(method string, root [32]byte, threads int, batches uint64) (uint64, time.Duration) {
+	if method == "neon" {
+		return hashRateFast(root, threads, batches)
+	}
+	return hashRateScalar(root, threads, batches)
+}

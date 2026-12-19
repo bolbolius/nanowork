@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"math/bits"
 	"math/rand/v2"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -112,13 +111,12 @@ func GenerateWork(root [32]byte, threshold uint64, threads int) WorkResult {
 }
 
 func generateWork(ctx context.Context, root [32]byte, threshold uint64, threads int) WorkResult {
-	if threads <= 0 {
-		threads = runtime.NumCPU()
+	if devs, err := generationGPUs(); err == nil && len(devs) > 0 {
+		if res, gerr := generateWorkGPUs(ctx, devs, root, threshold); gerr == nil {
+			return res
+		}
 	}
-	if fastPathAvailable() {
-		return generateWorkFast(ctx, root, threshold, threads)
-	}
-	return generateWorkScalar(ctx, root, threshold, threads)
+	return generateWorkCPU(ctx, root, threshold, threads)
 }
 
 func generateWorkScalar(ctx context.Context, root [32]byte, threshold uint64, threads int) WorkResult {

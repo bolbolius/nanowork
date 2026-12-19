@@ -1,10 +1,10 @@
 # nanowork
 
-AVX-512 blake2b in Go assembly, plus a Nano work generator and a work server on top.
+AVX-512 blake2b in Go assembly, an OpenCL SIMT path for GPUs, plus a Nano work generator and a work server on top.
 
 ![Nano work_1 throughput by implementation](bench.svg)
 
-About 7x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. In these benchmarks only its OpenCL build on a GPU is faster. The fast path is AVX-512 on amd64 and 2-lane NEON on arm64; other CPUs fall back to scalar Go at about 2 Mhash/s.
+About 7x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. On the MX330 it matches its OpenCL build, and running the MX330 and the Iris Xe together reaches about 370 to 420 Mhash/s. The CPU methods are 8-lane AVX-512 on amd64, AVX2 on amd64 (x/crypto's blake2b), 2-lane NEON on arm64, and scalar Go; auto picks the fastest available. The OpenCL path runs the same work_1 search on any OpenCL 1.2 GPU and falls back to the CPU when no device is available.
 
 Longer write-up: [Nano work in AVX-512](https://bolbolius.is-a.dev/blog/nano-work-in-avx512/).
 
@@ -14,18 +14,44 @@ Longer write-up: [Nano work in AVX-512](https://bolbolius.is-a.dev/blog/nano-wor
     ./nanowork -works 10      # generate works
     ./nanowork -bench         # throughput table
     ./nanowork -serve         # work server on 127.0.0.1:7076
+    ./nanowork -gpu list      # OpenCL devices
+    ./nanowork -gpu 0:0       # one GPU from the list
+    ./nanowork -gpu hybrid    # all usable GPUs (same as auto)
+    ./nanowork -gpu off       # CPU path
+    ./nanowork -cpu avx2      # force a CPU method
+    ./nanowork -cpu scalar    # pure Go
     go test -run '^$' -bench .
 
-`-root` and `-difficulty` set the work target, `-threads` sets workers, `-listen` sets the server address.
+`-root` and `-difficulty` set the work target, `-threads` sets CPU workers, `-listen` sets the server address.
+
+`-gpu` selects the GPU backend for generation: `auto` or `hybrid` (default) uses every usable OpenCL GPU, `off` disables GPUs, `list` prints devices, and a name substring or `platform:device` index as printed by `-gpu list` selects one. `-cpu` selects the CPU method: `auto` (default; AVX-512, then AVX2, then NEON, then scalar), `avx512`, `avx2`, `scalar`. AVX-512 and AVX2 are amd64 only; AVX2 runs x/crypto's blake2b AVX2 code. An explicit CPU method without a GPU selector forces the CPU. Passing both a GPU selector and a non-auto CPU method is an error. `-bench` uses the selected CPU method for its CPU rows and the selected GPU selector for its OpenCL rows.
+
+## OpenCL GPU path
+
+`work.cl` hashes one nonce per work-item with a scalar 64-bit state. Round-0 column Gs 1 through 3 depend only on the root, so the host precomputes their 12 outputs once per root and passes them as kernel arguments; the final round's dead diagonals are dropped. Searches run in 524,288-item launches with 512-item work groups. A hit claims a 32-bit atomic flag before writing its nonce and value, and the host recomputes every candidate with the Go scalar path before accepting it.
+
+`auto` runs every usable GPU in parallel, each over its own random nonce range; the first valid hit cancels the others. A device that fails to open or compile is skipped in auto mode. More devices add throughput rather than reducing latency one-for-one, since the losing device finishes its in-flight batch.
+
+OpenCL is loaded at run time with [purego](https://github.com/ebitengine/purego) (`libOpenCL.so.1` on Linux, `OpenCL.dll` on Windows). No headers, C compiler or `-lOpenCL` are needed to build, so `CGO_ENABLED=0` cross builds keep the GPU path. Missing OpenCL or a failed build falls back to the CPU path; an explicit `-gpu` name that cannot be opened is an error.
+
+On this laptop (i5-1135G7, Iris Xe 80EU iGPU and MX330 dGPU, epoch 2 threshold, about 8.4M hashes per work, 100-work runs):
+
+| device | raw Mhash/s | epoch 2 ms/work | Mhash/s |
+|---|---:|---:|---:|
+| NVIDIA GeForce MX330 (dGPU) | 314 | 32 | 306 |
+| Mesa Intel Iris Xe (iGPU, rusticl) | 151 | 82 | 119 |
+| both GPUs (`auto`) | 455 | 23 | 371 |
+
+The MX330 matches nano-work-server's OpenCL build on this machine (262 warm, up to 322 cool), and its work rate is steady. The Iris Xe does 140 to 150 Mhash/s on short work runs and drops toward 120 over a long run as the 15 W package throttles. Epoch 2 work sizes are geometric, so any 30-work sample has roughly 18 percent spread; interleaved runs put the MX330 at about 305 Mhash/s and 31 ms per work, and both GPUs at about 424 Mhash/s and 19 ms per work. Mesa's rusticl exposes only drivers named in `RUSTICL_ENABLE`; when the variable is unset, the code builds the list from the Mesa `*_dri.so` drivers installed on the machine before loading OpenCL.
 
 ## Releases
 
-Tagging runs the workflow, tests, and publishes `linux/amd64` and `windows/amd64` archives with sha256 files.
+Tagging runs the workflow, tests, and publishes `linux/amd64`, `linux/arm64` and `windows/amd64` archives with sha256 files.
 
     git tag v0.1.0
     git push origin v0.1.0
 
-The assembly is x86 only, so there is no arm64 build. Locally, `make` builds for the host. A one-off cross build is `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o nanowork.exe .`
+The amd64 assembly needs AVX-512 and falls back to scalar Go without it; arm64 uses the NEON kernel. Locally, `make` builds for the host. A one-off cross build is `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o nanowork.exe .`
 
 ## Work server
 
@@ -33,15 +59,15 @@ The assembly is x86 only, so there is no arm64 build. Locally, `make` builds for
 
     curl -s -X POST 127.0.0.1:7076 -d '{"action":"work_generate","hash":"E89208...","difficulty":"fffff00000000000"}'
 
-Without a difficulty it uses the epoch 1 threshold, like the original.
+Without a difficulty it uses the epoch 1 threshold, like the original. Generation runs on the selected OpenCL GPU(s) when available, otherwise on the selected CPU method.
 
 ## How it works
 
 Nano work_1 is `value = LE uint64 of blake2b-8(nonce_le || root)`, valid when `value >= threshold`. The root is the previous block hash, or the account public key for an account's first block. Thresholds are `fffffe0000000000` for epoch 2 and `fffffff800000000` for epoch 1.
 
-Each attempt is one compression of 40 bytes, so `F8Asm` hashes eight nonces per call. `g.s` and `f.s` hold the assembly, `work.go` the generator, `server.go` the HTTP layer.
+Each attempt is one compression of 40 bytes, so `F8Asm` hashes eight nonces per call. `f_amd64.s` and `g_amd64.s` hold the AVX-512 assembly, `neon_arm64.s` the NEON kernel, `work.cl` the OpenCL kernel, `work.go` the generator, `server.go` the HTTP layer.
 
-Tests check the assembly against a scalar reference and two chain values against a node's `work_validate`.
+Tests check the assembly and the OpenCL kernel against the scalar reference, and two chain values against a node's `work_validate`.
 
 ## License
 

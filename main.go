@@ -56,35 +56,76 @@ func main() {
 	serve := flag.Bool("serve", false, "run the HTTP work server instead of generating works")
 	simdbench := flag.Bool("simdbench", false, "check and time the SIMD kernels")
 	listen := flag.String("listen", "127.0.0.1:7076", "listen address for -serve")
+	gpu := flag.String("gpu", "auto", "GPU backend for work generation: auto or hybrid (all usable OpenCL GPUs), off, list, or one device by name substring or platform:device index (see -gpu list)")
+	cpu := flag.String("cpu", "auto", "CPU method for work generation: auto, avx512, avx2, scalar (avx512 and avx2 are amd64)")
 	flag.Parse()
+
+	gpuSet, cpuSet := false, false
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "gpu":
+			gpuSet = true
+		case "cpu":
+			cpuSet = true
+		}
+	})
+	if strings.EqualFold(strings.TrimSpace(*gpu), "list") {
+		if err := printGPUDevices(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	gpuSpec = *gpu
+	cpuSpec = *cpu
+	method, err := resolveCPUMethod(cpuSpec)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if cpuSet && !strings.EqualFold(strings.TrimSpace(cpuSpec), "auto") {
+		if gpuSet && !isGPUAuto(*gpu) && !isGPUOff(*gpu) {
+			fmt.Fprintln(os.Stderr, "choose either -gpu (GPU backend) or -cpu (CPU method), not both")
+			os.Exit(2)
+		}
+		gpuSpec = "off"
+	}
 
 	root := parseRoot(*rootHex)
 	threshold := parseDifficulty(*diffHex)
-
 	if *simdbench {
 		runSIMDBench()
-		return
-	}
-	if *serve {
-		srv := newWorkServer(*threads)
-		log.Printf("work server on %s, %d threads, threshold %016x", *listen, srv.threads, liveDifficulty)
-		if err := http.ListenAndServe(*listen, srv); err != nil {
-			log.Fatal(err)
-		}
 		return
 	}
 	if *bench {
 		runBench(root)
 		return
 	}
+	devs, err := generationGPUs()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if *serve {
+		srv := newWorkServer(*threads)
+		if len(devs) > 0 {
+			log.Printf("work server on %s, OpenCL %s, threshold %016x", *listen, gpuNames(devs), liveDifficulty)
+		} else {
+			log.Printf("work server on %s, %s, %d threads, threshold %016x", *listen, cpuMethodDisplay(method), srv.threads, liveDifficulty)
+		}
+		if err := http.ListenAndServe(*listen, srv); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	fmt.Printf("root       %X\n", root)
 	fmt.Printf("difficulty %016X\n", threshold)
-	impl := "scalar"
-	if fastPathAvailable() {
-		impl = fastPathName()
+	if len(devs) > 0 {
+		fmt.Printf("impl       OpenCL %s, 1 compression per work-item\n\n", gpuNames(devs))
+	} else {
+		fmt.Printf("impl       %s, %d goroutines\n\n", cpuMethodDisplay(method), effectiveThreads(*threads))
 	}
-	fmt.Printf("impl       %s, %d goroutines\n\n", impl, effectiveThreads(*threads))
 
 	if *works <= 1 {
 		printWork(1, GenerateWork(root, threshold, *threads), threshold)
@@ -111,4 +152,12 @@ func effectiveThreads(n int) int {
 		return runtime.NumCPU()
 	}
 	return n
+}
+
+func gpuNames(devs []*gpuDevice) string {
+	names := make([]string, len(devs))
+	for i, d := range devs {
+		names[i] = d.name
+	}
+	return strings.Join(names, " + ")
 }

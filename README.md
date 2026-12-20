@@ -4,7 +4,7 @@ AVX-512 blake2b in Go assembly, an OpenCL SIMT path for GPUs, plus a Nano work g
 
 ![Nano work_1 throughput by implementation](bench.svg)
 
-About 12x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. On the MX330 it matches its OpenCL build, and running the MX330 and the Iris Xe together reaches about 413 Mhash/s. The CPU methods are 8-lane AVX-512 on amd64, AVX2 on amd64 (x/crypto's blake2b), 2-lane NEON on arm64, and scalar Go; auto picks the fastest available. The OpenCL path runs the same work_1 search on any OpenCL 1.2 GPU and falls back to the CPU when no device is available.
+About 12x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. The MX330 path is about 18% faster than nano-work-server's OpenCL build on this machine, and running the MX330 and the Iris Xe together reaches about 413 Mhash/s on a cold run. The CPU methods are 8-lane AVX-512 on amd64, AVX2 on amd64 (x/crypto's blake2b), 2-lane NEON on arm64, and scalar Go; auto picks the fastest available. The OpenCL path runs the same work_1 search on any OpenCL 1.2 GPU and falls back to the CPU when no device is available.
 
 Write-ups: [Nano work in AVX-512](https://bolbolius.is-a.dev/blog/nano-work-in-avx512/) and [Tuning nanowork on CPU and OpenCL](https://bolbolius.is-a.dev/blog/tuning-nanowork/).
 
@@ -42,7 +42,7 @@ On this laptop (i5-1135G7, Iris Xe 80EU iGPU and MX330 dGPU, epoch 2 threshold, 
 | Mesa Intel Iris Xe (iGPU, rusticl) | 172 | 58 | 140 |
 | both GPUs (`auto`) | 482 | 23 | 413 |
 
-These numbers are from a cold 100-work run. The MX330 matches nano-work-server's OpenCL build on this machine (262 warm, up to 322 cool), and its work rate is steady. The Iris Xe is the variable one. A cold run reached 172 Mhash/s raw and 140 Mhash/s for full work; warm or sustained runs come in lower, around 120 Mhash/s. Mesa's rusticl exposes only drivers named in `RUSTICL_ENABLE`; when the variable is unset, the code builds the list from the Mesa `*_dri.so` drivers installed on the machine before loading OpenCL.
+These numbers are from a cold 100-work run. On the MX330, nano-work-server's OpenCL build averaged about 260 Mhash/s across repeated 100- and 300-work runs: 258 Mhash/s pooled over 1000 works, with individual 100-work runs from 230 to 270. Cold and warm starts stayed within that spread, and the MX330's own rate is steady. The Iris Xe is the variable one. A cold run reached 172 Mhash/s raw and 140 Mhash/s for full work; warm or sustained runs come in lower, around 120 Mhash/s, and the hybrid total moves with it (a later run measured 383 Mhash/s with the Iris Xe at 116). Mesa's rusticl exposes only drivers named in `RUSTICL_ENABLE`; when the variable is unset, the code builds the list from the Mesa `*_dri.so` drivers installed on the machine before loading OpenCL.
 
 ## Releases
 

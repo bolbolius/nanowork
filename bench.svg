@@ -17,43 +17,45 @@
 <text class="sub" x="44" y="84">blake2b-8 over 40 bytes, one compression per attempt, Mhash/s (higher is better)</text>
 <line x1="330.0" y1="104" x2="330.0" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
 <text class="tick" x="330.0" y="118" text-anchor="middle">0</text>
-<line x1="452.5" y1="104" x2="452.5" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
-<text class="tick" x="452.5" y="118" text-anchor="middle">100</text>
-<line x1="575.0" y1="104" x2="575.0" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
-<text class="tick" x="575.0" y="118" text-anchor="middle">200</text>
-<line x1="697.5" y1="104" x2="697.5" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
-<text class="tick" x="697.5" y="118" text-anchor="middle">300</text>
+<line x1="428.0" y1="104" x2="428.0" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
+<text class="tick" x="428.0" y="118" text-anchor="middle">100</text>
+<line x1="526.0" y1="104" x2="526.0" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
+<text class="tick" x="526.0" y="118" text-anchor="middle">200</text>
+<line x1="624.0" y1="104" x2="624.0" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
+<text class="tick" x="624.0" y="118" text-anchor="middle">300</text>
+<line x1="722.0" y1="104" x2="722.0" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
+<text class="tick" x="722.0" y="118" text-anchor="middle">400</text>
 <line x1="820.0" y1="104" x2="820.0" y2="552" stroke="#24283b" stroke-width="1" stroke-dasharray="3 4"/>
-<text class="tick" x="820.0" y="118" text-anchor="middle">400</text>
+<text class="tick" x="820.0" y="118" text-anchor="middle">500</text>
 <text class="section" x="44" y="136">GPU · OpenCL</text>
 <text class="label" x="318" y="163.8" text-anchor="end">nanowork · both GPUs (MX330 + Iris Xe)</text>
-<rect x="330" y="148.0" width="454.5" height="22" rx="3" fill="#bb9af7"/>
-<text class="value" x="792.5" y="163.5">371</text>
+<rect x="330" y="148.0" width="404.7" height="22" rx="3" fill="#bb9af7"/>
+<text class="value" x="742.7" y="163.5">413</text>
 <text class="label" x="318" y="205.8" text-anchor="end">nanowork · dGPU (MX330)</text>
-<rect x="330" y="190.0" width="374.9" height="22" rx="3" fill="#bb9af7"/>
-<text class="value" x="712.9" y="205.5">306</text>
+<rect x="330" y="190.0" width="302.8" height="22" rx="3" fill="#bb9af7"/>
+<text class="value" x="640.8" y="205.5">309</text>
 <text class="label" x="318" y="247.8" text-anchor="end">nano-work-server · dGPU (MX330)</text>
-<rect x="330" y="232.0" width="321.0" height="22" rx="3" fill="#ff9e64"/>
-<text class="value" x="659.0" y="247.5">262</text>
+<rect x="330" y="232.0" width="256.8" height="22" rx="3" fill="#ff9e64"/>
+<text class="value" x="594.8" y="247.5">262</text>
 <text class="label" x="318" y="289.8" text-anchor="end">nanowork · iGPU (Iris Xe)</text>
-<rect x="330" y="274.0" width="145.8" height="22" rx="3" fill="#bb9af7"/>
-<text class="value" x="483.8" y="289.5">119</text>
+<rect x="330" y="274.0" width="137.2" height="22" rx="3" fill="#bb9af7"/>
+<text class="value" x="475.2" y="289.5">140</text>
 <text class="section" x="44" y="350.0">CPU · Go</text>
 <text class="label" x="318" y="377.8" text-anchor="end">nanowork · AVX-512 · 8 threads</text>
-<rect x="330" y="362.0" width="100.5" height="22" rx="3" fill="#bb9af7"/>
-<text class="value" x="438.4" y="377.5">82</text>
+<rect x="330" y="362.0" width="80.4" height="22" rx="3" fill="#bb9af7"/>
+<text class="value" x="418.4" y="377.5">82</text>
 <text class="label" x="318" y="419.8" text-anchor="end">nanowork · AVX-512 · 1 thread</text>
-<rect x="330" y="404.0" width="36.8" height="22" rx="3" fill="#bb9af7"/>
-<text class="value" x="374.8" y="419.5">30</text>
+<rect x="330" y="404.0" width="29.4" height="22" rx="3" fill="#bb9af7"/>
+<text class="value" x="367.4" y="419.5">30</text>
 <text class="label" x="318" y="461.8" text-anchor="end">nano-work-server · CPU · 8 threads</text>
-<rect x="330" y="446.0" width="14.0" height="22" rx="3" fill="#ff9e64"/>
-<text class="value" x="352.0" y="461.5">11.4</text>
+<rect x="330" y="446.0" width="11.2" height="22" rx="3" fill="#ff9e64"/>
+<text class="value" x="349.2" y="461.5">11.4</text>
 <text class="label" x="318" y="503.8" text-anchor="end">x/crypto · AVX2 · 1 thread</text>
-<rect x="330" y="488.0" width="6.7" height="22" rx="3" fill="#7aa2f7"/>
-<text class="value" x="344.7" y="503.5">5.5</text>
+<rect x="330" y="488.0" width="5.4" height="22" rx="3" fill="#7aa2f7"/>
+<text class="value" x="343.4" y="503.5">5.5</text>
 <text class="label" x="318" y="545.8" text-anchor="end">nanowork · scalar Go · 1 thread</text>
-<rect x="330" y="530.0" width="2.6" height="22" rx="3" fill="#bb9af7"/>
-<text class="value" x="340.6" y="545.5">2.1</text>
+<rect x="330" y="530.0" width="2.1" height="22" rx="3" fill="#bb9af7"/>
+<text class="value" x="340.1" y="545.5">2.1</text>
 <line x1="44" y1="570" x2="856" y2="570" stroke="#292e42"/>
 <text class="foot" x="44" y="589">i5-1135G7 · 4 cores / 8 threads · dGPU MX330 + iGPU Iris Xe (OpenCL) · epoch 2 threshold, 2^23 hashes per work</text>
 </svg>

@@ -4,7 +4,7 @@ AVX-512 blake2b in Go assembly, an OpenCL SIMT path for GPUs, plus a Nano work g
 
 ![Nano work_1 throughput by implementation](bench.svg)
 
-About 7x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. On the MX330 it matches its OpenCL build, and running the MX330 and the Iris Xe together reaches about 370 to 420 Mhash/s. The CPU methods are 8-lane AVX-512 on amd64, AVX2 on amd64 (x/crypto's blake2b), 2-lane NEON on arm64, and scalar Go; auto picks the fastest available. The OpenCL path runs the same work_1 search on any OpenCL 1.2 GPU and falls back to the CPU when no device is available.
+About 7x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. On the MX330 it matches its OpenCL build, and running the MX330 and the Iris Xe together reaches about 413 Mhash/s. The CPU methods are 8-lane AVX-512 on amd64, AVX2 on amd64 (x/crypto's blake2b), 2-lane NEON on arm64, and scalar Go; auto picks the fastest available. The OpenCL path runs the same work_1 search on any OpenCL 1.2 GPU and falls back to the CPU when no device is available.
 
 Write-ups: [Nano work in AVX-512](https://bolbolius.is-a.dev/blog/nano-work-in-avx512/) and [Tuning nanowork on CPU and OpenCL](https://bolbolius.is-a.dev/blog/tuning-nanowork/).
 
@@ -38,11 +38,11 @@ On this laptop (i5-1135G7, Iris Xe 80EU iGPU and MX330 dGPU, epoch 2 threshold, 
 
 | device | raw Mhash/s | epoch 2 ms/work | Mhash/s |
 |---|---:|---:|---:|
-| NVIDIA GeForce MX330 (dGPU) | 314 | 32 | 306 |
-| Mesa Intel Iris Xe (iGPU, rusticl) | 151 | 82 | 119 |
-| both GPUs (`auto`) | 455 | 23 | 371 |
+| NVIDIA GeForce MX330 (dGPU) | 314 | 26 | 309 |
+| Mesa Intel Iris Xe (iGPU, rusticl) | 172 | 58 | 140 |
+| both GPUs (`auto`) | 482 | 23 | 413 |
 
-The MX330 matches nano-work-server's OpenCL build on this machine (262 warm, up to 322 cool), and its work rate is steady. The Iris Xe does 140 to 150 Mhash/s on short work runs and drops toward 120 over a long run as the 15 W package throttles. Epoch 2 work sizes are geometric, so any 30-work sample has roughly 18 percent spread; interleaved runs put the MX330 at about 305 Mhash/s and 31 ms per work, and both GPUs at about 424 Mhash/s and 19 ms per work. Mesa's rusticl exposes only drivers named in `RUSTICL_ENABLE`; when the variable is unset, the code builds the list from the Mesa `*_dri.so` drivers installed on the machine before loading OpenCL.
+These numbers are from a cold 100-work run. The MX330 matches nano-work-server's OpenCL build on this machine (262 warm, up to 322 cool), and its work rate is steady. The Iris Xe is the variable one. A cold run reached 172 Mhash/s raw and 140 Mhash/s for full work; warm or sustained runs come in lower, around 120 Mhash/s. Mesa's rusticl exposes only drivers named in `RUSTICL_ENABLE`; when the variable is unset, the code builds the list from the Mesa `*_dri.so` drivers installed on the machine before loading OpenCL.
 
 ## Releases
 

@@ -62,12 +62,12 @@ static inline ulong rotr64(ulong x, uint n)
     vb = rotr64(vb ^ vc, 63); \
 } while (0)
 
-__kernel void nano_work(__global ulong *result,
-                        const ulong r0, const ulong r1, const ulong r2, const ulong r3,
-                        const ulong difficulty, const ulong base,
-                        const ulong p0, const ulong p1, const ulong p2, const ulong p3,
-                        const ulong p4, const ulong p5, const ulong p6, const ulong p7,
-                        const ulong p8, const ulong p9, const ulong p10, const ulong p11)
+static inline void nano_work_impl(__global ulong *result,
+                                  const ulong r0, const ulong r1, const ulong r2, const ulong r3,
+                                  const ulong difficulty, const ulong base,
+                                  const ulong p0, const ulong p1, const ulong p2, const ulong p3,
+                                  const ulong p4, const ulong p5, const ulong p6, const ulong p7,
+                                  const ulong p8, const ulong p9, const ulong p10, const ulong p11)
 {
     const ulong nonce = base + get_global_id(0);
     ulong v0 = WORK_IV0, v1 = p0, v2 = p4, v3 = p8;
@@ -185,4 +185,28 @@ __kernel void nano_work(__global ulong *result,
             result[2] = value;
         }
     }
+}
+
+__kernel void nano_work(__global ulong *result,
+                        const ulong r0, const ulong r1, const ulong r2, const ulong r3,
+                        const ulong difficulty, const ulong base,
+                        const ulong p0, const ulong p1, const ulong p2, const ulong p3,
+                        const ulong p4, const ulong p5, const ulong p6, const ulong p7,
+                        const ulong p8, const ulong p9, const ulong p10, const ulong p11)
+{
+    nano_work_impl(result, r0, r1, r2, r3, difficulty, base,
+                   p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11);
+}
+
+__kernel void nano_work_checked(__global ulong *result,
+                                const ulong r0, const ulong r1, const ulong r2, const ulong r3,
+                                const ulong difficulty, const ulong base,
+                                const ulong p0, const ulong p1, const ulong p2, const ulong p3,
+                                const ulong p4, const ulong p5, const ulong p6, const ulong p7,
+                                const ulong p8, const ulong p9, const ulong p10, const ulong p11)
+{
+    if (((volatile __global uint *)result)[0] != 0)
+        return;
+    nano_work_impl(result, r0, r1, r2, r3, difficulty, base,
+                   p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11);
 }

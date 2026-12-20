@@ -19,7 +19,9 @@ var workCLSource string
 const (
 	workGridSize    = 1 << 19
 	workLocalSize   = 512
+	workBlockStep   = 6
 	rawBenchBatches = 64
+	maxLaunchQueue  = 16
 )
 
 type gpuDevice struct {
@@ -28,6 +30,9 @@ type gpuDevice struct {
 	platformName, name, vendor string
 	computeUnits, maxClockMHz  uint32
 	globalMemBytes             uint64
+	maxWGSize                  uintptr
+	maxWorkItemSize            uintptr
+	prefWGMultiple             uintptr
 
 	mu        sync.Mutex
 	ready     bool
@@ -36,6 +41,7 @@ type gpuDevice struct {
 	queue     uintptr
 	program   uintptr
 	kernel    uintptr
+	kernelChk uintptr
 	resultBuf uintptr
 	grid      uintptr
 	local     uintptr
@@ -105,8 +111,6 @@ func listGPUDevices() ([]*gpuDevice, error) {
 				platformID:   p,
 				deviceID:     dev,
 				platformName: pname,
-				grid:         workGridSize,
-				local:        workLocalSize,
 			}
 			d.name, _ = clString(dev, clDeviceName, cl.getDeviceInfo)
 			d.vendor, _ = clString(dev, clDeviceVendor, cl.getDeviceInfo)
@@ -284,8 +288,17 @@ func (d *gpuDevice) initLocked() error {
 		cl.releaseContext(ctx)
 		return clError("clCreateKernel", err)
 	}
+	kernelChk := cl.createKernel(prog, "nano_work_checked", &err)
+	if kernelChk == 0 {
+		cl.releaseKernel(kernel)
+		cl.releaseProgram(prog)
+		cl.releaseCommandQueue(queue)
+		cl.releaseContext(ctx)
+		return clError("clCreateKernel", err)
+	}
 	buf := cl.createBuffer(ctx, clMemWriteOnly, 24, nil, &err)
 	if buf == 0 {
+		cl.releaseKernel(kernelChk)
 		cl.releaseKernel(kernel)
 		cl.releaseProgram(prog)
 		cl.releaseCommandQueue(queue)
@@ -294,14 +307,99 @@ func (d *gpuDevice) initLocked() error {
 	}
 	if rc := cl.setKernelArg(kernel, 0, unsafe.Sizeof(uintptr(0)), unsafe.Pointer(&buf)); rc != clSuccess {
 		cl.releaseMemObject(buf)
+		cl.releaseKernel(kernelChk)
 		cl.releaseKernel(kernel)
 		cl.releaseProgram(prog)
 		cl.releaseCommandQueue(queue)
 		cl.releaseContext(ctx)
 		return clError("clSetKernelArg", rc)
 	}
-	d.ctx, d.queue, d.program, d.kernel, d.resultBuf = ctx, queue, prog, kernel, buf
+	if rc := cl.setKernelArg(kernelChk, 0, unsafe.Sizeof(uintptr(0)), unsafe.Pointer(&buf)); rc != clSuccess {
+		cl.releaseMemObject(buf)
+		cl.releaseKernel(kernelChk)
+		cl.releaseKernel(kernel)
+		cl.releaseProgram(prog)
+		cl.releaseCommandQueue(queue)
+		cl.releaseContext(ctx)
+		return clError("clSetKernelArg", rc)
+	}
+	d.ctx, d.queue, d.program, d.kernel, d.kernelChk, d.resultBuf = ctx, queue, prog, kernel, kernelChk, buf
+	d.queryWorkGroupLimits()
+	d.local = chooseLocalSize(d.maxWGSize, d.maxWorkItemSize, d.prefWGMultiple)
+	d.grid = chooseGrid(d.computeUnits, d.local)
 	return nil
+}
+
+func (d *gpuDevice) queryWorkGroupLimits() {
+	d.maxWGSize, _ = clSize(d.deviceID, clDeviceMaxWorkGroupSize, cl.getDeviceInfo)
+	var dims [3]uintptr
+	if rc := cl.getDeviceInfo(d.deviceID, clDeviceMaxWorkItemSizes, unsafe.Sizeof(dims), unsafe.Pointer(&dims[0]), nil); rc == clSuccess {
+		d.maxWorkItemSize = dims[0]
+	}
+	d.prefWGMultiple, _ = clKernelSize(d.kernel, d.deviceID, clKernelPreferredWorkGroupSizeMultiple)
+}
+
+func clKernelSize(kernel, device uintptr, param uint32) (uintptr, error) {
+	var v uintptr
+	if rc := cl.getKernelWorkGroupInfo(kernel, device, param, unsafe.Sizeof(v), unsafe.Pointer(&v), nil); rc != clSuccess {
+		return 0, clError("clGetKernelWorkGroupInfo", rc)
+	}
+	return v, nil
+}
+
+// chooseLocalSize keeps 512 when the device limits allow it. The kernel's
+// reported limit is not trusted here; the driver accepts larger groups.
+func chooseLocalSize(deviceMax, maxItem, preferred uintptr) uintptr {
+	limit := deviceMax
+	if maxItem != 0 && (limit == 0 || maxItem < limit) {
+		limit = maxItem
+	}
+	if limit == 0 {
+		return workLocalSize
+	}
+	local := uintptr(workLocalSize)
+	if local > limit {
+		local = limit
+	}
+	if preferred > 1 && preferred <= local {
+		local -= local % preferred
+	}
+	return local
+}
+
+// chooseGrid targets 1<<19 work-items and rounds workgroups per compute unit
+// up to a multiple of 6, covering common resident-block counts.
+func chooseGrid(computeUnits uint32, local uintptr) uintptr {
+	if computeUnits == 0 {
+		computeUnits = 1
+	}
+	if local == 0 {
+		local = workLocalSize
+	}
+	targetBlocks := uintptr(workGridSize) / local
+	perCU := (targetBlocks + uintptr(computeUnits) - 1) / uintptr(computeUnits)
+	perCU = ((perCU + workBlockStep - 1) / workBlockStep) * workBlockStep
+	if perCU < workBlockStep {
+		perCU = workBlockStep
+	}
+	return perCU * uintptr(computeUnits) * local
+}
+
+// chunkLaunchesFor queues at least 4 grids, or roughly 1 ms of hashing
+// estimated at 35 hashes per compute-unit-MHz.
+func chunkLaunchesFor(computeUnits, clockMHz uint32, grid uintptr) int {
+	if computeUnits == 0 || clockMHz == 0 || grid == 0 {
+		return 4
+	}
+	target := uint64(computeUnits) * uint64(clockMHz) * 35
+	n := int((target + uint64(grid) - 1) / uint64(grid))
+	if n < 4 {
+		n = 4
+	}
+	if n > maxLaunchQueue {
+		return maxLaunchQueue
+	}
+	return n
 }
 
 func rootWords(root [32]byte) [4]uint64 {
@@ -353,7 +451,7 @@ func preRound0(root [32]byte) [12]uint64 {
 
 // setTaskArgs sets kernel args 1..5 (root words, difficulty) and 7..18
 // (precomputed round-0 columns). Arg 6, the base nonce, is set per batch.
-func (d *gpuDevice) setTaskArgs(root [32]byte, threshold uint64) error {
+func (d *gpuDevice) setTaskArgs(kernel uintptr, root [32]byte, threshold uint64) error {
 	words := rootWords(root)
 	p := preRound0(root)
 	args := [17]uint64{words[0], words[1], words[2], words[3], threshold,
@@ -364,7 +462,7 @@ func (d *gpuDevice) setTaskArgs(root [32]byte, threshold uint64) error {
 			idx++
 		}
 		val := v
-		if rc := cl.setKernelArg(d.kernel, idx, 8, unsafe.Pointer(&val)); rc != clSuccess {
+		if rc := cl.setKernelArg(kernel, idx, 8, unsafe.Pointer(&val)); rc != clSuccess {
 			return clError("clSetKernelArg", rc)
 		}
 	}
@@ -373,7 +471,7 @@ func (d *gpuDevice) setTaskArgs(root [32]byte, threshold uint64) error {
 
 // enqueueKernel runs one grid with d.local, falling back to a driver-chosen
 // group size if the device rejects it.
-func (d *gpuDevice) enqueueKernel(grid uintptr) int32 {
+func (d *gpuDevice) enqueueKernel(kernel uintptr, grid uintptr) int32 {
 	g := grid
 	for attempt := 0; ; attempt++ {
 		var lp unsafe.Pointer
@@ -381,7 +479,7 @@ func (d *gpuDevice) enqueueKernel(grid uintptr) int32 {
 			l := d.local
 			lp = unsafe.Pointer(&l)
 		}
-		rc := cl.enqueueNDRangeKernel(d.queue, d.kernel, 1, nil, unsafe.Pointer(&g), lp, 0, nil, nil)
+		rc := cl.enqueueNDRangeKernel(d.queue, kernel, 1, nil, unsafe.Pointer(&g), lp, 0, nil, nil)
 		if rc == clSuccess || attempt > 0 || d.local == 0 || (rc != -54 && rc != -55) {
 			return rc
 		}
@@ -398,44 +496,48 @@ func (d *gpuDevice) zeroResult() error {
 }
 
 // generateWork searches nonces on the GPU until one clears threshold or ctx
-// is cancelled. Work-items per launch is d.grid.
+// is cancelled. It queues several grids before each readback.
 func (d *gpuDevice) generateWork(ctx context.Context, root [32]byte, threshold uint64) (WorkResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.ensureReadyLocked(); err != nil {
 		return WorkResult{}, err
 	}
+	grid := d.grid
+	chunk := chunkLaunchesFor(d.computeUnits, d.maxClockMHz, grid)
+	kernel := d.kernelChk
 	start := time.Now()
-	if err := d.setTaskArgs(root, threshold); err != nil {
+	if err := d.setTaskArgs(kernel, root, threshold); err != nil {
 		return WorkResult{}, err
 	}
 	if err := d.zeroResult(); err != nil {
 		return WorkResult{}, err
 	}
 	base := rand.Uint64()
-	grid := d.grid
 	hashes := uint64(0)
 	var res [3]uint64
 	for {
 		if ctx.Err() != nil {
 			break
 		}
-		b := base
-		if rc := cl.setKernelArg(d.kernel, 6, 8, unsafe.Pointer(&b)); rc != clSuccess {
-			return WorkResult{}, clError("clSetKernelArg", rc)
+		for i := range chunk {
+			b := base + uint64(i)*uint64(grid)
+			if rc := cl.setKernelArg(kernel, 6, 8, unsafe.Pointer(&b)); rc != clSuccess {
+				return WorkResult{}, clError("clSetKernelArg", rc)
+			}
+			if rc := d.enqueueKernel(kernel, grid); rc != clSuccess {
+				return WorkResult{}, clError("clEnqueueNDRangeKernel", rc)
+			}
 		}
-		gws := grid
-		if rc := d.enqueueKernel(gws); rc != clSuccess {
-			return WorkResult{}, clError("clEnqueueNDRangeKernel", rc)
-		}
+		span := uint64(chunk) * uint64(grid)
 		if rc := cl.enqueueReadBuffer(d.queue, d.resultBuf, clBlocking, 0, 24, unsafe.Pointer(&res[0]), 0, nil, nil); rc != clSuccess {
 			return WorkResult{}, clError("clEnqueueReadBuffer", rc)
 		}
-		hashes += uint64(gws)
 		if res[0] != 0 {
 			nonce := res[1]
-			if nonce-base < uint64(gws) {
+			if delta := nonce - base; delta < span {
 				if value := workValue(&root, nonce); value == res[2] && value >= threshold {
+					hashes += delta + 1
 					return WorkResult{Nonce: nonce, Value: value, Hashes: hashes, Duration: time.Since(start)}, nil
 				}
 			}
@@ -444,7 +546,8 @@ func (d *gpuDevice) generateWork(ctx context.Context, root [32]byte, threshold u
 				return WorkResult{}, err
 			}
 		}
-		base += uint64(gws)
+		hashes += span
+		base += span
 	}
 	return WorkResult{Hashes: hashes, Duration: time.Since(start)}, nil
 }
@@ -456,7 +559,7 @@ func (d *gpuDevice) rawHashRate(root [32]byte) (uint64, time.Duration, error) {
 	if err := d.ensureReadyLocked(); err != nil {
 		return 0, 0, err
 	}
-	if err := d.setTaskArgs(root, ^uint64(0)); err != nil {
+	if err := d.setTaskArgs(d.kernel, root, ^uint64(0)); err != nil {
 		return 0, 0, err
 	}
 	base := uint64(0)
@@ -466,7 +569,7 @@ func (d *gpuDevice) rawHashRate(root [32]byte) (uint64, time.Duration, error) {
 	gws := d.grid
 	start := time.Now()
 	for range rawBenchBatches {
-		if rc := d.enqueueKernel(gws); rc != clSuccess {
+		if rc := d.enqueueKernel(d.kernel, gws); rc != clSuccess {
 			return 0, 0, clError("clEnqueueNDRangeKernel", rc)
 		}
 	}
@@ -533,7 +636,7 @@ func (d *gpuDevice) rawHashesTimed(root [32]byte, target time.Duration) (uint64,
 	if err := d.ensureReadyLocked(); err != nil {
 		return 0, err
 	}
-	if err := d.setTaskArgs(root, ^uint64(0)); err != nil {
+	if err := d.setTaskArgs(d.kernel, root, ^uint64(0)); err != nil {
 		return 0, err
 	}
 	base := uint64(0)
@@ -545,7 +648,7 @@ func (d *gpuDevice) rawHashesTimed(root [32]byte, target time.Duration) (uint64,
 	var hashes uint64
 	for {
 		for range 8 {
-			if rc := d.enqueueKernel(grid); rc != clSuccess {
+			if rc := d.enqueueKernel(d.kernel, grid); rc != clSuccess {
 				return 0, clError("clEnqueueNDRangeKernel", rc)
 			}
 		}

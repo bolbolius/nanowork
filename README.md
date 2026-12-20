@@ -28,7 +28,7 @@ Write-ups: [Nano work in AVX-512](https://bolbolius.is-a.dev/blog/nano-work-in-a
 
 ## OpenCL GPU path
 
-`work.cl` hashes one nonce per work-item with a scalar 64-bit state. Round-0 column Gs 1 through 3 depend only on the root, so the host precomputes their 12 outputs once per root and passes them as kernel arguments; the final round's dead diagonals are dropped. Searches run in 524,288-item launches with 512-item work groups. A hit claims a 32-bit atomic flag before writing its nonce and value, and the host recomputes every candidate with the Go scalar path before accepting it.
+`work.cl` hashes one nonce per work-item with a scalar 64-bit state. Round-0 column Gs 1 through 3 depend only on the root, so the host precomputes their 12 outputs once per root and passes them as kernel arguments; the final round's dead diagonals are dropped. Work groups default to 512 items, bounded by device limits and the driver's preferred multiple, and each device's grid targets 2^19 work-items rounded up to a multiple of 6 work groups per compute unit. Generation uses the `nano_work_checked` kernel and queues 4 to 16 grids per readback, so later grids exit once the hit flag is set; raw benchmarks use `nano_work`. A hit claims a 32-bit atomic flag before writing its nonce and value, and the host recomputes every candidate with the Go scalar path before accepting it.
 
 `auto` runs every usable GPU in parallel, each over its own random nonce range; the first valid hit cancels the others. A device that fails to open or compile is skipped in auto mode. More devices add throughput rather than reducing latency one-for-one, since the losing device finishes its in-flight batch.
 

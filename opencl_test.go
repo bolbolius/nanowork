@@ -90,6 +90,25 @@ func TestOpenCLDevices(t *testing.T) {
 				}
 				check(t, root, res, res.Hashes)
 			}
+
+			// Chunked launches across many grids still find a valid epoch 2 work.
+			d.grid = 65536
+			{
+				var root [32]byte
+				for i := range root {
+					root[i] = byte(rand.Uint32())
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				res, err := d.generateWork(ctx, root, DifficultyEpoch2)
+				cancel()
+				if err != nil {
+					t.Fatalf("chunked: %v", err)
+				}
+				if res.Hashes == 0 || res.Value < DifficultyEpoch2 {
+					t.Fatalf("chunked: no result (hashes %d value %016x)", res.Hashes, res.Value)
+				}
+				check(t, root, res, res.Hashes)
+			}
 		})
 	}
 }

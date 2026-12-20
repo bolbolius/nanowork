@@ -22,12 +22,14 @@ const (
 
 	clDeviceTypeGPU = 4
 
-	clPlatformName    = 0x0902
-	clDeviceName      = 0x102B
-	clDeviceVendor    = 0x102C
-	clDeviceMaxCUs    = 0x1002
-	clDeviceMaxClock  = 0x100C
-	clDeviceGlobalMem = 0x101F
+	clPlatformName           = 0x0902
+	clDeviceName             = 0x102B
+	clDeviceVendor           = 0x102C
+	clDeviceMaxCUs           = 0x1002
+	clDeviceMaxClock         = 0x100C
+	clDeviceGlobalMem        = 0x101F
+	clDeviceMaxWorkGroupSize = 0x1004
+	clDeviceMaxWorkItemSizes = 0x1005
 
 	clProgramBuildLog = 0x1183
 
@@ -237,6 +239,14 @@ func clUint32(obj uintptr, param uint32, get func(uintptr, uint32, uintptr, unsa
 
 func clUint64(obj uintptr, param uint32, get func(uintptr, uint32, uintptr, unsafe.Pointer, *uintptr) int32) (uint64, error) {
 	var v uint64
+	if rc := get(obj, param, unsafe.Sizeof(v), unsafe.Pointer(&v), nil); rc != clSuccess {
+		return 0, clError("clGetInfo", rc)
+	}
+	return v, nil
+}
+
+func clSize(obj uintptr, param uint32, get func(uintptr, uint32, uintptr, unsafe.Pointer, *uintptr) int32) (uintptr, error) {
+	var v uintptr
 	if rc := get(obj, param, unsafe.Sizeof(v), unsafe.Pointer(&v), nil); rc != clSuccess {
 		return 0, clError("clGetInfo", rc)
 	}

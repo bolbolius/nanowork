@@ -4,7 +4,7 @@ AVX-512 blake2b in Go assembly, an OpenCL SIMT path for GPUs, plus a Nano work g
 
 ![Nano work_1 throughput by implementation](bench.svg)
 
-About 7x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. On the MX330 it matches its OpenCL build, and running the MX330 and the Iris Xe together reaches about 413 Mhash/s. The CPU methods are 8-lane AVX-512 on amd64, AVX2 on amd64 (x/crypto's blake2b), 2-lane NEON on arm64, and scalar Go; auto picks the fastest available. The OpenCL path runs the same work_1 search on any OpenCL 1.2 GPU and falls back to the CPU when no device is available.
+About 12x faster than [nano-work-server](https://github.com/nanocurrency/nano-work-server) on the same CPU. On the MX330 it matches its OpenCL build, and running the MX330 and the Iris Xe together reaches about 413 Mhash/s. The CPU methods are 8-lane AVX-512 on amd64, AVX2 on amd64 (x/crypto's blake2b), 2-lane NEON on arm64, and scalar Go; auto picks the fastest available. The OpenCL path runs the same work_1 search on any OpenCL 1.2 GPU and falls back to the CPU when no device is available.
 
 Write-ups: [Nano work in AVX-512](https://bolbolius.is-a.dev/blog/nano-work-in-avx512/) and [Tuning nanowork on CPU and OpenCL](https://bolbolius.is-a.dev/blog/tuning-nanowork/).
 
